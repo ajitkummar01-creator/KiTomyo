@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>kitomyo</title>
+<meta name="claude:search" content="A dark meditation page with a realistic animated candle flame or clay diya, optional dot or flame-only view, natural ambient sounds (river, farm, jungle, wind, Tibetan temple bowls) and a 1 to 5 hour timer. During meditation the screen shows only the flame or a dot. Like a candle meditation or sleep app.">
+<meta name="theme-color" content="#020202">
+<style>
+:root{color-scheme:dark;--bg:#020202;--tx:#f2ece2;--mu:#a9a4b2;--gold:#ffd28b;--pn:rgba(18,17,24,.78)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+:root{padding-top:env(safe-area-inset-top,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.sheet{position:fixed;left:0;right:0;bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));background:var(--pn);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid #ffffff14;border-radius:22px 22px 0 0;transition:opacity .9s,transform .9s;max-height:62vh;overflow-y:auto}
+body.session .sheet{opacity:0;pointer-events:none;transform:translateY(30px)}
+body.session{cursor:none}
+h2{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mu);margin:12px 0 8px;font-weight:600}
+h2:first-child{margin-top:0}
+.row{display:flex;flex-wrap:wrap;gap:7px}
+button{font:inherit;font-size:13px;color:var(--tx);background:#ffffff0a;border:1px solid #ffffff1f;border-radius:999px;padding:9px 13px;cursor:pointer}
+button[aria-pressed=true]{background:#f5d39a22;border-color:#eac58a99;color:var(--gold)}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.go{width:100%;margin-top:16px;padding:14px;font-weight:650;font-size:15px;color:#20170e;background:linear-gradient(135deg,#f6d49a,#c99758);border:0}
+.vol{display:flex;align-items:center;gap:10px;margin-top:10px;color:var(--mu);font-size:12px}
+input[type=range]{flex:1;accent-color:#e6b36a}
+.note{font-size:11px;color:var(--mu);text-align:center;margin:10px 0 0;line-height:1.5}
+#done{position:fixed;inset:0;background:#020202;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;opacity:0;transition:opacity 2s;color:var(--gold);font-family:Georgia,serif;font-size:26px}
+#done.on{display:flex}#done.show{opacity:1}
+#done button{font-family:system-ui,sans-serif}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="sheet" id="sheet">
+ <h2>Roshni</h2>
+ <div class="row" id="modes">
+  <button data-m="candle" aria-pressed="true">🕯️ Candle</button>
+  <button data-m="diya" aria-pressed="false">🪔 Diya</button>
+  <button data-m="flame" aria-pressed="false">🔥 Sirf lau</button>
+  <button data-m="dotw" aria-pressed="false">⚪ Safed dot</button>
+  <button data-m="dotb" aria-pressed="false">⚫ Kala dot</button>
+ </div>
+ <h2>Awaaz</h2>
+ <div class="row" id="snds">
+  <button data-s="river" aria-pressed="false">🌊 Nadi</button>
+  <button data-s="farm" aria-pressed="false">🌾 Khet</button>
+  <button data-s="jungle" aria-pressed="false">🌴 Jungle</button>
+  <button data-s="wind" aria-pressed="false">🍃 Hawa</button>
+  <button data-s="temple" aria-pressed="false">🛕 Tibbati mandir</button>
+ </div>
+ <div class="vol"><span>🔈</span><input id="vol" type="range" min="0" max="100" value="70" aria-label="Volume"><span>🔊</span></div>
+ <h2>Timer</h2>
+ <div class="row" id="hrs">
+  <button data-h="1" aria-pressed="true">1 ghanta</button>
+  <button data-h="2" aria-pressed="false">2</button>
+  <button data-h="3" aria-pressed="false">3</button>
+  <button data-h="4" aria-pressed="false">4</button>
+  <button data-h="5" aria-pressed="false">5</button>
+ </div>
+ <button class="go" id="go">🙏 Dhyaan shuru karein</button>
+ <p class="note">Shuru hone ke baad screen par sirf lau ya dot rahega.<br>Beech mein band karne ke liye screen ko 1 second dabake rakhein.</p>
+</div>
+<div id="done"><div>🙏 Dhyaan poora hua</div><button id="back">Wapas jaayein</button></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('c'),g=cv.getContext('2d');
+let W,H,mode='candle',hours=1,vol=.7,sess=null,I=1,sm=0,fy=0,gust=0,gT=0,gN=0;
+function rs(){const D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;g.setTransform(D,0,0,D,0,0)}
+addEventListener('resize',rs);rs();
+const nz=(t,s)=>Math.sin(t*1.7+s)*.5+Math.sin(t*2.9+s*1.7)*.3+Math.sin(t*5.3+s*2.3)*.2;
+
+/* ---------- drawing ---------- */
+function flame(x,y,h,t){
+ const w=h*.17,a=nz(t,1)+gust,b=nz(t*1.3,5),sw=a*w*.45,hh=h*(1+b*.05)*(.5+.5*I),bg=1+nz(t*2,9)*.05,fl=1+nz(t*3,2)*.1;
+ const P=s=>{const ww=w*s*bg,H2=hh*s,tx=x+sw*1.7*s;g.beginPath();g.moveTo(x,y+hh*.02);g.bezierCurveTo(x-ww*1.15,y-H2*.08,x-ww*.9+sw*s,y-H2*.62,tx,y-H2);g.bezierCurveTo(x+ww*.9+sw*s,y-H2*.62,x+ww*1.15,y-H2*.08,x,y+hh*.02)};
+ g.globalCompositeOperation='lighter';
+ let gr=g.createRadialGradient(x,y-hh*.45,0,x,y-hh*.45,h*3.4);
+ gr.addColorStop(0,`rgba(255,150,50,${.3*I*fl})`);gr.addColorStop(.35,`rgba(255,110,30,${.09*I*fl})`);gr.addColorStop(1,'rgba(255,90,20,0)');
+ g.fillStyle=gr;g.fillRect(0,0,W,H);
+ [[1,'255,130,30',.85,.55,'#ff7a1a',.3],[.72,'255,205,100',.95,.8,'#ffb040',.15],[.42,'255,252,225',1,.85,'#fff2c0',.08]].forEach(([s,c,a0,a1,sc,sb])=>{
+  gr=g.createLinearGradient(0,y,0,y-hh*s);
+  gr.addColorStop(0,`rgba(${c},${a0*I})`);gr.addColorStop(.6,`rgba(${c},${a1*I*.9})`);gr.addColorStop(1,`rgba(${c},0)`);
+  g.shadowColor=sc;g.shadowBlur=h*sb;g.fillStyle=gr;P(s);g.fill()});
+ g.shadowBlur=0;
+ const by=y-hh*.04;gr=g.createRadialGradient(x,by,0,x,by,hh*.14);
+ gr.addColorStop(0,`rgba(90,130,255,${.8*I})`);gr.addColorStop(1,'rgba(60,90,255,0)');
+ g.save();g.translate(x,by);g.scale(.6,1);g.translate(-x,-by);g.fillStyle=gr;g.fillRect(x-hh*.3,by-hh*.3,hh*.6,hh*.5);g.restore();
+ g.globalCompositeOperation='source-over'}
+function wick(x,y,h){
+ g.strokeStyle='#2b1d16';g.lineWidth=Math.max(2,h*.018);g.lineCap='round';
+ g.beginPath();g.moveTo(x,y+h*.2);g.quadraticCurveTo(x+h*.01,y+h*.08,x+h*.015,y-h*.03);g.stroke();
+ g.globalCompositeOperation='lighter';g.fillStyle=`rgba(255,110,40,${.9*I})`;g.beginPath();g.arc(x+h*.015,y-h*.03,h*.014,0,7);g.fill();g.globalCompositeOperation='source-over'}
+function candle(x,y,h,t){
+ const cw=Math.min(W*.29,150),top=y+h*.2,fl=1+nz(t*3,2)*.1;
+ g.save();
+ let gr=g.createLinearGradient(x-cw/2,0,x+cw/2,0);
+ gr.addColorStop(0,'#5d4d39');gr.addColorStop(.4,'#b9a27a');gr.addColorStop(.7,'#a08a64');gr.addColorStop(1,'#33291d');
+ g.fillStyle=gr;g.fillRect(x-cw/2,top,cw,H-top+10);
+ g.fillStyle='#f0dcb2';g.beginPath();g.ellipse(x,top,cw/2,cw*.045,0,0,7);g.fill();
+ g.fillStyle='#e0c998';g.beginPath();g.ellipse(x+cw/2-3,top+cw*.28,cw*.045,cw*.3,0,0,7);g.fill();
+ g.beginPath();g.rect(x-cw/2,top-4,cw,H);g.clip();
+ g.globalCompositeOperation='lighter';
+ gr=g.createRadialGradient(x,top-h*.3,0,x,top-h*.3,h*2.6);
+ gr.addColorStop(0,`rgba(255,165,60,${.6*I*fl})`);gr.addColorStop(1,'rgba(255,120,30,0)');
+ g.fillStyle=gr;g.fillRect(0,top-4,W,H);
+ g.globalCompositeOperation='source-over';
+ gr=g.createLinearGradient(0,top,0,H);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,.6)');
+ g.fillStyle=gr;g.fillRect(0,top,W,H);
+ g.restore();
+ flame(x,y,h,t);wick(x,y,h)}
+function diya(x,y,h,t){
+ const dw=Math.min(W*.42,170),cx=x+dw*.55,yt=y+h*.2,fl=1+nz(t*3,2)*.1;
+ let gr=g.createLinearGradient(0,yt,0,yt+dw*.45);gr.addColorStop(0,'#b85a2b');gr.addColorStop(1,'#4a2010');
+ g.fillStyle=gr;g.beginPath();g.moveTo(cx-dw/2,yt);g.bezierCurveTo(cx-dw/2,yt+dw*.55,cx+dw/2,yt+dw*.55,cx+dw/2,yt);g.fill();
+ g.fillStyle='#a04d24';g.beginPath();g.moveTo(cx-dw*.45,yt-dw*.1);g.lineTo(x-dw*.04,yt-dw*.03);g.lineTo(cx-dw*.46,yt+dw*.13);g.fill();
+ g.fillStyle='#c8683a';g.beginPath();g.ellipse(cx,yt,dw/2,dw*.13,0,0,7);g.fill();
+ gr=g.createLinearGradient(cx-dw*.4,0,cx+dw*.4,0);gr.addColorStop(0,'#e0a83c');gr.addColorStop(1,'#7a4a14');
+ g.fillStyle=gr;g.beginPath();g.ellipse(cx,yt,dw*.43,dw*.095,0,0,7);g.fill();
+ g.globalCompositeOperation='lighter';
+ gr=g.createRadialGradient(x,yt,0,x,yt,dw*1.1);gr.addColorStop(0,`rgba(255,160,60,${.5*I*fl})`);gr.addColorStop(1,'rgba(255,120,30,0)');
+ g.fillStyle=gr;g.fillRect(x-dw*1.2,yt-dw*.5,dw*2.6,dw*1.2);g.globalCompositeOperation='source-over';
+ flame(x,y,h,t);wick(x,y,h)}
+function dot(x,y,t){
+ const b=(.8+.2*Math.sin(t*.9))*I,w=mode==='dotw';
+ const gr=g.createRadialGradient(x,y,0,x,y,46);gr.addColorStop(0,w?`rgba(255,255,255,${.3*b})`:`rgba(0,0,0,${.2*b})`);gr.addColorStop(1,w?'rgba(255,255,255,0)':'rgba(0,0,0,0)');
+ g.fillStyle=gr;g.fillRect(x-50,y-50,100,100);
+ g.fillStyle=w?`rgba(255,255,255,${b})`:`rgba(10,10,10,${b})`;g.beginPath();g.arc(x,y,6,0,7);g.fill()}
+const POS={candle:[.27,.42],diya:[.28,.5],flame:[.3,.55],dotw:[.28,.5],dotb:[.28,.5]};
+function frame(now){
+ const t=now/1000;
+ if(now>gN){gT=(Math.random()-.5)*1.6;gN=now+3000+Math.random()*7000}
+ gT*=.992;gust+=(gT-gust)*.04;
+ sm+=((sess?1:0)-sm)*.05;
+ const p=POS[mode];fy=(p[0]+(p[1]-p[0])*sm)*H;
+ I=sess&&sess.fade?Math.max(0,I-.0035):Math.min(1,I+.01);
+ g.globalCompositeOperation='source-over';
+ g.fillStyle=mode==='dotb'?'#f3f0ea':'#020202';g.fillRect(0,0,W,H);
+ const x=W/2,hF=Math.min(H*.17,W*.5);
+ if(mode==='candle')candle(x,fy,hF,t);else if(mode==='diya')diya(x,fy,hF*.8,t);else if(mode==='flame')flame(x,fy,hF,t);else dot(x,fy,t);
+ requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+
+/* ---------- sound (synthesized, no downloads) ---------- */
+let ac,master,nb={};const S={};
+function initAudio(){
+ if(ac){ac.resume();return}
+ ac=new(window.AudioContext||window.webkitAudioContext)();
+ master=ac.createGain();master.gain.value=vol;
+ const cp=ac.createDynamicsCompressor();master.connect(cp);cp.connect(ac.destination);
+ const L=ac.sampleRate*6;
+ ['white','pink','brown'].forEach(k=>{
+  const b=ac.createBuffer(1,L,ac.sampleRate),d=b.getChannelData(0);let l=0,b0=0,b1=0,b2=0;
+  for(let i=0;i<L;i++){const w=Math.random()*2-1;
+   if(k==='white')d[i]=w*.5;
+   else if(k==='pink'){b0=.99765*b0+w*.099;b1=.963*b1+w*.2965;b2=.57*b2+w*1.0526;d[i]=(b0+b1+b2+w*.1848)*.12}
+   else{l=(l+.02*w)/1.02;d[i]=l*3.2}}
+  nb[k]=b})}
+const ch=(...a)=>{for(let i=0;i<a.length-1;i++)a[i].connect(a[i+1]);return a[a.length-1]};
+function kit(){const k={s:[],t:[],on:true,
+ n(ty){const b=ac.createBufferSource();b.buffer=nb[ty];b.loop=true;b.start(0,Math.random()*4);k.s.push(b);return b},
+ o(ty,f){const o=ac.createOscillator();o.type=ty;o.frequency.value=f;o.start();k.s.push(o);return o},
+ g(v){const x=ac.createGain();x.gain.value=v;return x},
+ f(ty,f,q){const x=ac.createBiquadFilter();x.type=ty;x.frequency.value=f;if(q)x.Q.value=q;return x},
+ l(f,d,p){ch(k.o('sine',f),k.g(d),p)},
+ r(fn,a,b,first){const go=()=>{if(!k.on)return;fn();k.t.push(setTimeout(go,(a+Math.random()*(b-a))*1000))};k.t.push(setTimeout(go,first??(a+Math.random()*(b-a))*500))},
+ stop(){k.on=false;k.t.forEach(clearTimeout);k.s.forEach(s=>{try{s.stop()}catch(e){}})}};return k}
+function wind(k,o,v){
+ const lp=k.f('lowpass',380),a=k.g(.9*v);ch(k.n('brown'),lp,a,o);k.l(.06,260,lp.frequency);k.l(.045,.35*v,a.gain);
+ const bp=k.f('bandpass',850,4),b=k.g(.14*v);ch(k.n('pink'),bp,b,o);k.l(.09,350,bp.frequency);k.l(.07,.09*v,b.gain)}
+function bugs(k,o,f,v){
+ const a=k.g(.5),b=k.g(.5);ch(k.o('sine',f),a,b,k.g(v),o);k.l(28+Math.random()*6,.5,a.gain);k.l(.3+Math.random()*.2,.5,b.gain)}
+function birds(k,o,v){
+ const base=2000+Math.random()*2400,n=2+Math.floor(Math.random()*4);let tt=ac.currentTime+.05;
+ for(let i=0;i<n;i++){const s=ac.createOscillator(),x=ac.createGain();
+  s.frequency.setValueAtTime(base,tt);s.frequency.exponentialRampToValueAtTime(base*(1.3+Math.random()*.5),tt+.09);
+  x.gain.setValueAtTime(0,tt);x.gain.linearRampToValueAtTime(.05*v,tt+.02);x.gain.exponentialRampToValueAtTime(.0001,tt+.12);
+  ch(s,x,o);s.start(tt);s.stop(tt+.15);tt+=.13+Math.random()*.05}}
+function frog(k,o){
+ let tt=ac.currentTime+.05;const f=180+Math.random()*80;
+ for(let i=0;i<4;i++){const s=ac.createOscillator(),x=ac.createGain(),lp=ac.createBiquadFilter();s.type='sawtooth';lp.frequency.value=700;
+  s.frequency.setValueAtTime(f,tt);s.frequency.exponentialRampToValueAtTime(f*1.4,tt+.05);
+  x.gain.setValueAtTime(0,tt);x.gain.linearRampToValueAtTime(.03,tt+.01);x.gain.exponentialRampToValueAtTime(.0001,tt+.07);
+  ch(s,lp,x,o);s.start(tt);s.stop(tt+.09);tt+=.11}}
+function bowl(o,v){
+ const f=[196,220,247,262,294][Math.floor(Math.random()*5)],tt=ac.currentTime+.05;
+ [[1,.5,16],[2.76,.22,10],[5.4,.09,6],[8.93,.04,3]].forEach(([r,a,d])=>[-.7,.7].forEach(dt=>{
+  const s=ac.createOscillator(),x=ac.createGain();s.frequency.value=f*r+dt*r;
+  x.gain.setValueAtTime(0,tt);x.gain.linearRampToValueAtTime(a*.14*v,tt+.015);x.gain.exponentialRampToValueAtTime(.0001,tt+d);
+  ch(s,x,o);s.start(tt);s.stop(tt+d+.1)}))}
+const DEF={
+ river(k,o){
+  ch(k.n('pink'),k.f('bandpass',700,.5),k.g(1.4),o);
+  let b=k.f('bandpass',2600,1.1),a=k.g(.14);ch(k.n('white'),b,a,o);k.l(.35,.08,a.gain);k.l(.13,500,b.frequency);
+  b=k.f('bandpass',4800,1.6);a=k.g(.07);ch(k.n('white'),b,a,o);k.l(.8,.04,a.gain);k.l(.21,900,b.frequency);
+  ch(k.n('brown'),k.f('lowpass',180),k.g(1.6),o);wind(k,o,.1)},
+ wind(k,o){wind(k,o,1.2)},
+ farm(k,o){
+  wind(k,o,.45);bugs(k,o,3900,.025);
+  const b=k.f('bandpass',3200,.8),a=k.g(.0);ch(k.n('pink'),b,a,o);k.l(.08,.05,a.gain);k.l(.1,.03,a.gain);
+  k.r(()=>birds(k,o,1),3,9,1000)},
+ jungle(k,o){
+  wind(k,o,.25);bugs(k,o,4400,.05);bugs(k,o,5300,.03);bugs(k,o,3100,.025);
+  k.r(()=>birds(k,o,.7),5,13,2000);k.r(()=>frog(k,o),5,12,3000)},
+ temple(k,o){
+  [98,147,196].forEach((f,i)=>{const a=k.g(.03);ch(k.o('sine',f*(1+i*.0007)),a,o);k.l(.05+i*.02,.015,a.gain)});
+  wind(k,o,.25);k.r(()=>bowl(o,1),16,30,500)}};
+function setSnd(key,on){
+ if(on&&!S[key]){const out=ac.createGain();out.gain.value=0;out.connect(master);const k=kit();DEF[key](k,out);S[key]={out,k};out.gain.setTargetAtTime(1,ac.currentTime,1.5)}
+ if(!on&&S[key]){const s=S[key];delete S[key];s.out.gain.setTargetAtTime(0,ac.currentTime,.6);setTimeout(()=>{s.k.stop();s.out.disconnect()},3000)}}
+
+/* ---------- UI ---------- */
+function group(id,attr,fn){const el=$(id);el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;fn(b,b.dataset[attr])})}
+const sel=(el,b)=>el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b))
+group('modes','m',(b,v)=>{mode=v;sel($('modes'),b)});
+group('hrs','h',(b,v)=>{hours=+v;sel($('hrs'),b)});
+group('snds','s',(b,v)=>{initAudio();const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);setSnd(v,on)});
+$('vol').addEventListener('input',e=>{vol=e.target.value/100;if(master)master.gain.setTargetAtTime(vol,ac.currentTime,.1)});
+
+let wl=null;
+async function lock(){try{wl=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(sess&&document.visibilityState==='visible')lock()});
+$('go').onclick=()=>{
+ if(ac){master.gain.cancelScheduledValues(ac.currentTime);master.gain.setValueAtTime(vol,ac.currentTime);
+  master.gain.setValueAtTime(vol,ac.currentTime+hours*3600-25);master.gain.linearRampToValueAtTime(0,ac.currentTime+hours*3600)}
+ sess={end:Date.now()+hours*3600e3,fade:false};
+ document.body.classList.add('session');
+ try{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}catch(e){}
+ lock();
+ sess.iv=setInterval(()=>{const r=sess.end-Date.now();if(r<9000)sess.fade=true;if(r<=0)finish(true)},1000)};
+function finish(done){
+ if(!sess)return;clearInterval(sess.iv);sess.fade=true;
+ for(const k in S){setSnd(k,false)}
+ document.querySelectorAll('#snds button').forEach(b=>b.setAttribute('aria-pressed',false));
+ if(wl){try{wl.release()}catch(e){}wl=null}
+ try{document.fullscreenElement&&document.exitFullscreen()}catch(e){}
+ if(ac){master.gain.cancelScheduledValues(ac.currentTime);master.gain.setTargetAtTime(0,ac.currentTime,.5)}
+ const s=sess;
+ if(done){const d=$('done');d.classList.add('on');setTimeout(()=>d.classList.add('show'),50)}
+ else{setTimeout(()=>{if(sess===s){sess=null;document.body.classList.remove('session')}},1500)}
+ if(done)s.ended=true}
+$('back').onclick=()=>{const d=$('done');d.classList.remove('show');setTimeout(()=>{d.classList.remove('on');sess=null;document.body.classList.remove('session')},800)};
+let hold;
+addEventListener('pointerdown',()=>{if(sess&&!sess.ended)hold=setTimeout(()=>finish(false),1000)});
+['pointerup','pointercancel','pointerleave'].forEach(e=>addEventListener(e,()=>clearTimeout(hold)));
+</script>
+</body>
+</html>
